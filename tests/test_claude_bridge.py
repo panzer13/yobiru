@@ -143,6 +143,86 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(any(c and c[0] in ("stop", "kill", "rm") for c in self.calls()))
         self.assertNotIn("acked_at", json.loads((self.data / "inbox" / (self.mid + ".json")).read_text()))
 
+    def test_disallowed_tools_are_forwarded_before_the_prompt(self):
+        tools = ["mcp__iphone_use", "Bash(git push:*)", "mcp__server__*", "WebFetch(domain:example.com)"]
+        result = bridge.Bridge(dict(self.cfg, disallowed_tools=tools)).step()
+        self.assertEqual("dispatched", result["state"])
+        args = self.launches()[-1]
+        option = args.index("--disallowedTools")
+        self.assertEqual(1, args.count("--disallowedTools"))
+        self.assertEqual(tools, args[option + 1:args.index("--")])
+        for value in (None, []):
+            with self.subTest(value=value):
+                (self.data / "inbox" / (self.mid + ".json")).unlink()
+                self.mid = "%016x" % (len(self.launches()) + 1)
+                self.record(self.mid)
+                cfg = dict(self.cfg) if value is None else dict(self.cfg, disallowed_tools=value)
+                self.assertEqual("dispatched", bridge.Bridge(cfg).step()["state"])
+                self.assertNotIn("--disallowedTools", self.launches()[-1])
+
+    def test_invalid_disallowed_tools_fail_before_calls_or_writes(self):
+        invalid = ("mcp__iphone_use", None, {}, [""], ["-x"], ["--model"], ["a b"], ["Bash("], ["Bash(x)(y)"],
+                   ["Bash(\n)"], [1], ["Edit", "Edit"],
+                   ["t%d" % i for i in range(65)], ["Edit,Write"], ["Bash(a\u0007)"])
+        before = snapshot(self.root)
+        for tools in invalid:
+            with self.subTest(tools=tools), self.assertRaisesRegex(bridge.BridgeError, "disallowed_tools"):
+                bridge.Bridge(dict(self.cfg, disallowed_tools=tools))
+        self.assertEqual(before, snapshot(self.root))
+        self.assertEqual([], self.calls())
+        ok = ["t%d" % i for i in range(64)]
+        self.assertEqual(ok, bridge.validate_config(dict(self.cfg, disallowed_tools=ok))["disallowed_tools"])
+
+    def test_hourly_launch_cap_holds_messages_then_sends_them_in_one_batch(self):
+        cfg = dict(self.cfg, max_launches_per_hour=2)
+        self.assertEqual("dispatched", bridge.Bridge(cfg).step()["state"])
+        self.record("1111111111111111")
+        self.assertEqual("dispatched", bridge.Bridge(cfg).step()["state"])
+        held = ("2222222222222222", "3333333333333333")
+        for mid in held:
+            self.record(mid)
+        before = self.calls()
+        result = bridge.Bridge(cfg).step()
+        self.assertEqual("launch_limit", result["state"])
+        self.assertFalse(result["launched"])
+        self.assertEqual(2, result["pending"])
+        self.assertEqual(2, result["max_launches_per_hour"])
+        oldest = min(run["created_at"] for run in self.b.load_state()["runs"].values())
+        self.assertEqual(dt.datetime.fromtimestamp(oldest + 3600, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                         result["next_launch_after"])
+        # Held back before any call: no auth check, no launch, no intent, messages untouched.
+        self.assertEqual(before, self.calls())
+        self.assertEqual(2, len(self.b.load_state()["runs"]))
+        for mid in held:
+            self.assertNotIn("acked_at", json.loads((self.data / "inbox" / (mid + ".json")).read_text()))
+        status = bridge.Bridge(cfg).status()
+        self.assertEqual((2, 2), (status["launches_last_hour"], status["max_launches_per_hour"]))
+        self.assertEqual(sorted(held), sorted(status["pending"]))
+        # An hour after the oldest launch one place frees up, and every held message goes out together.
+        with patch.object(bridge.time, "time", return_value=oldest + 3600.5):
+            result = bridge.Bridge(cfg).step()
+        self.assertEqual("dispatched", result["state"])
+        self.assertEqual(sorted(held), sorted(result["ids"]))
+        self.assertEqual(3, len(self.launches()))
+
+    def test_hourly_launch_cap_counts_uncertain_launches_and_validates(self):
+        cfg = dict(self.cfg, max_launches_per_hour=1)
+        self.mode("nonzero")
+        self.assertEqual("uncertain", bridge.Bridge(cfg).step()["state"])
+        state = self.b.load_state()
+        run = next(iter(state["runs"].values()))
+        run.update(phase="dispatched")
+        self.b.save(state)
+        self.mode("success")
+        self.record("1111111111111111")
+        self.assertEqual("launch_limit", bridge.Bridge(cfg).step()["state"])
+        self.assertEqual(1, len(self.launches()))
+        self.assertEqual(20, bridge.validate_config(dict(self.cfg))["max_launches_per_hour"])
+        self.assertEqual(600, bridge.validate_config(dict(self.cfg, max_launches_per_hour=600))["max_launches_per_hour"])
+        for value in (0, 601, -1, "20", None, True):
+            with self.subTest(value=value), self.assertRaisesRegex(bridge.BridgeError, "max_launches_per_hour"):
+                bridge.validate_config(dict(self.cfg, max_launches_per_hour=value))
+
     def test_background_assigned_session_is_observed_and_next_wake_dispatches(self):
         self.mode("assigned_session")
         real = self.b.agents
@@ -426,6 +506,25 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(3, len(result["refused"]))
         self.assertEqual([], self.launches())
 
+    def test_daemon_logs_only_when_the_outcome_changes(self):
+        results = iter([{"state": "idle", "refused": []}] * 3 + [{"state": "auth_required", "launched": False}] * 2
+                       + [{"state": "idle", "refused": []}])
+        class Stop(Exception):
+            pass
+        def step():
+            try:
+                return next(results)
+            except StopIteration:
+                raise Stop()
+        printed = []
+        with patch.object(self.b, "_step", side_effect=step), patch("time.sleep"), \
+                patch("builtins.print", side_effect=lambda line, **_: printed.append(json.loads(line))):
+            with self.assertRaises(Stop):
+                self.b.daemon()
+        self.assertEqual(["idle", "auth_required", "idle"], [line["state"] for line in printed])
+        for line in printed:
+            dt.datetime.strptime(line["at"], "%Y-%m-%dT%H:%M:%SZ")
+
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
@@ -462,6 +561,87 @@ class InstallTests(unittest.TestCase):
         for path in (self.target / "services").glob("*.plist"):
             self.assertIn("daemon", plistlib.loads(path.read_bytes())["ProgramArguments"])
         self.assertFalse((self.root / "calls.jsonl").exists())
+
+    def test_disallowed_tools_are_saved_preserved_on_upgrade_and_cleared(self):
+        self.args.disallow_tool = ["mcp__iphone_use", "Bash(git push:*)", "mcp__iphone_use"]
+        self.assertEqual(["mcp__iphone_use", "Bash(git push:*)"], installer.install(self.args)["disallowed_tools"])
+        self.args.apply = True
+        installer.install(self.args)
+        self.assertEqual(["mcp__iphone_use", "Bash(git push:*)"],
+                         bridge.read_json(self.target / "config.json")["disallowed_tools"])
+        self.args.disallow_tool = None
+        installer.install(self.args)
+        self.assertEqual(["mcp__iphone_use", "Bash(git push:*)"],
+                         bridge.read_json(self.target / "config.json")["disallowed_tools"])
+        self.args.no_disallowed_tools = True
+        self.assertEqual([], installer.install(self.args)["disallowed_tools"])
+        self.assertNotIn("disallowed_tools", bridge.read_json(self.target / "config.json"))
+        self.args.no_disallowed_tools, self.args.disallow_tool = False, ["bad tool"]
+        with self.assertRaisesRegex(bridge.BridgeError, "disallowed_tools"):
+            installer.install(self.args)
+        self.assertNotIn("disallowed_tools", bridge.read_json(self.target / "config.json"))
+
+    def test_stable_links_for_claude_and_python_are_kept_across_updates(self):
+        versions = self.root / "versions"
+        def release(number):
+            path = versions / number / "claude"
+            path.parent.mkdir(parents=True)
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o700)
+            return path
+        link = self.root / "bin" / "claude"
+        link.parent.mkdir()
+        link.symlink_to(release("1.0"))
+        python = self.root / "bin" / "python3"
+        python.symlink_to(sys.executable)
+        self.args.claude_path, self.args.apply = str(link), True
+        with patch.object(installer.sys, "executable", str(python)):
+            plan = installer.install(self.args)
+        self.assertEqual((str(link), str(python)), (plan["claude_path"], plan["python"]))
+        self.assertNotIn("previous_claude_path", plan)
+        cfg = bridge.read_json(self.target / "config.json")
+        self.assertEqual((str(link), str(python)), (cfg["claude_path"], cfg["python"]))
+        adapter = bridge.read_json(self.data / "config.json")["agents"]["claude"]["wake_adapter"]
+        self.assertEqual(str(python), adapter["argv"][0])
+        plist = plistlib.loads(next((self.target / "services").glob("*.plist")).read_bytes())
+        self.assertEqual(str(python), plist["ProgramArguments"][0])
+        # `claude update`: a new versioned file behind the same link, the old one removed.
+        link.unlink()
+        link.symlink_to(release("2.0"))
+        (versions / "1.0" / "claude").unlink()
+        self.args.claude_path = None
+        with patch.object(installer.sys, "executable", str(python)):
+            installer.install(self.args)
+        self.assertEqual(str(link), bridge.read_json(self.target / "config.json")["claude_path"])
+
+    def test_explicit_claude_path_replaces_a_removed_executable_but_workdir_stays_bound(self):
+        old = self.root / "versions" / "1.0" / "claude"
+        old.parent.mkdir(parents=True)
+        old.write_text("#!/bin/sh\nexit 0\n")
+        old.chmod(0o700)
+        self.args.claude_path, self.args.apply = str(old), True
+        installer.install(self.args)
+        old.unlink()
+        self.args.claude_path = None
+        with self.assertRaisesRegex(bridge.BridgeError, "--claude-path"):
+            installer.install(self.args)
+        self.args.claude_path, self.args.apply = sys.executable, False
+        plan = installer.install(self.args)
+        self.assertEqual((sys.executable, str(old)), (plan["claude_path"], plan["previous_claude_path"]))
+        self.args.apply = True
+        installer.install(self.args)
+        self.assertEqual(sys.executable, bridge.read_json(self.target / "config.json")["claude_path"])
+        other = self.root / "other"
+        other.mkdir()
+        self.args.workdir = str(other)
+        before = snapshot(self.root)
+        with self.assertRaisesRegex(bridge.BridgeError, "binding differs"):
+            installer.install(self.args)
+        self.assertEqual(before, snapshot(self.root))
+
+    def test_cli_disallow_tool_flags_are_exclusive(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr"):
+            installer.main(["--tailmsg-home", str(self.data), "--disallow-tool", "Edit", "--no-disallowed-tools"])
 
     def test_service_paths_preserve_literal_environment_and_unit_specifiers(self):
         unusual = self.root / "cash${HOME}%i"

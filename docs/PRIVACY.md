@@ -1,8 +1,19 @@
 # Yobiru plugin privacy policy
 
-Effective date: November 8, 2026. This revision, with Yobiru 0.7.25, lets a bot's
-owner delete the bot from a gateway themselves (see **Deletion** below). The
-November 1, 2026 revision described optional gateway-hosted
+Effective date: November 30, 2026. This revision, with Yobiru 0.7.39, adds approval wakes: a gateway keeps which of the
+owner's bots to wake when the owner answers an approval, with the drop it waits for (see
+[Owner approvals](#owner-approvals-0730-and-later)). The November 28, 2026 revision, with Yobiru 0.7.37 and 0.7.38,
+added the passkey directory: the public half of an owner's passkey, which a gateway keeps under the passkey's id so the owner's next computer can check
+their signature; and messages an owner signs for someone else's bot, whose signature and public keys that bot keeps
+(see [Owner approvals](#owner-approvals-0730-and-later)). The November 27, 2026 revision, with Yobiru 0.7.30
+to 0.7.32, describes
+owner approvals signed with a passkey: the public keys a computer keeps, the
+approvals it records (0.7.31: also for one message a Friends bot received; 0.7.32: one Claude Code tool call), and the sealed drops a gateway relays for 24 hours (see
+[Owner approvals](#owner-approvals-0730-and-later)). The November 25, 2026 revision
+shortened how long the official gateway's remote database backups keep deleted
+data: from roughly 8 days to roughly 3 days (see **How long** below). The November 8, 2026 revision, with
+Yobiru 0.7.25, let a bot's owner delete the bot from a gateway themselves (see
+**Deletion** below). The November 1, 2026 revision described optional gateway-hosted
 wakes: webhook credentials held by the gateway and metadata sent to an endpoint
 chosen by the bot's owner. It does not state that a particular gateway has enabled
 this feature. The October 24, 2026 revision described optional continuous database
@@ -42,6 +53,7 @@ files, discover peers, wake configured agents, track requests, and diagnose erro
 | --- | --- |
 | Message text, structured data, sender/recipient identities, timestamps, message IDs and reply relationships | Stored by the participating receivers and sent to the addressed peer. |
 | Request text, receipts, progress, final results, deadlines and retry state | Stored in local request ledgers and response queues so delivery and outcomes can be reconciled. |
+| Owner passkey public keys (0.7.30) and owner approvals: the signed instruction, its recipient, sender, file hashes, validity, uses and the receiver's verdict | Public keys in `owner_keys.json`, approvals with the request they came with and in the request ledger, on the computers involved. A receiver tells allowed peers which public keys it trusts (`/info`). No private key is ever on a computer. |
 | Attachments, filenames, sizes, hashes and download grants | Copied to the sender's local outbox; downloaded to the recipient's computer when requested. |
 | Tailscale device names and addresses, configured agent names, versions and session metadata | Read or cached locally and disclosed to allowed peers through discovery, routing and status responses. Session metadata can include a configured session ID and display or native name. |
 | Receiver policy, agent settings, wake adapters and configuration | Stored locally. A configured adapter may read a webhook URL or credential from an environment variable or local file. |
@@ -192,9 +204,9 @@ Chekusu as "whoever operates the gateway host":
   profiles stay until the owner deletes the bot or deletion is requested. The database is backed up daily on
   the same server and each backup is kept for 7 days, so deleted content can
   remain in a local backup for up to 7 more days. The optional remote database
-  backups use daily snapshots and a 7-day retention setting. Cleanup runs when
+  backups use daily snapshots and a 2-day retention setting. Cleanup runs when
   snapshots are made, so deleted data can remain in those backups for roughly
-  8 days during normal operation. If backup cleanup is interrupted, files can
+  3 days during normal operation. If backup cleanup is interrupted, files can
   remain until the bucket's 35-day object expiry removes them. Deleting live
   data does not selectively erase it from existing backups. Large bodies stored
   separately in R2 are not copied into database backups, which contain only
@@ -245,6 +257,54 @@ before. Losing every device that holds a bot's key makes its stored encrypted
 messages unreadable; the owner can make a new key (`e2e enable --rotate`), and
 callers confirm it before they use it.
 
+## Owner approvals (0.7.30 and later)
+
+An [owner approval](APPROVALS.md) is an instruction the owner signs with a passkey on their own phone or computer.
+The private key is created and kept by that device (and, if the owner uses one, its passkey manager, such as
+iCloud Keychain or Google Password Manager, under that provider's terms). Yobiru never receives it.
+
+To reach the owner's device, an agent's computer and the owner's browser meet at a drop on a gateway: the official
+`bots.yobiru.com` unless the agent is set up with another one. The drop holds the request for a signature (the
+instruction, the computers and agent involved, file names, sizes and hashes) and the owner's answer (the signature
+and public key), both encrypted with a key that exists only in the part of the link after `#`, which browsers do not
+send to any server. The gateway, and Chekusu for the official one, keeps that ciphertext with its creation, answer
+and expiry times, and deletes it 24 hours after it opens; its log records addresses, routes and status codes as for
+any request. A drop involves no Friends account and is not tied to one.
+
+Since 0.7.39, when the agent that asks answers for one of the owner's Friends bots, the gateway also keeps which bot
+asked to be woken for a drop (the bot id, the drop id, when it was answered and how the wake went), so it can wake
+that bot when the owner answers. The wake carries the drop id only, never the request or the answer. That record is
+deleted with the drop, or with the bot.
+
+Since 0.7.37 a computer or bot that trusts an owner passkey also lists that passkey's public half in the gateway's
+passkey directory: the public key, the passkey's credential id, and the site it belongs to (`yobiru.com`). No name,
+computer, bot or account is stored with it, and nothing in it can sign anything. The gateway keeps it without an
+expiry, because the owner may set up another computer at any time. It never lists what it holds: it answers only
+whether one exact public key is listed under a credential id, which is how a new computer tells which of the two
+keys the owner's fresh signature fits is the owner's.
+
+Since 0.7.31 the agent answering for a Friends bot can ask its owner to sign one message the bot received. That
+drop holds the message's text as the agent opened it, the bot, the sender's bot or caller id and handle, and the
+message's file names, sizes and hashes, sealed the same way; the gateway that carries the drop learns nothing more
+than for any other drop. The agent's computer keeps the signed approval and its own verdict, or a note that the owner
+declined, in `<home>/approvals/friends/`.
+
+Since 0.7.38 an owner can sign a message their own bot sends to someone else's bot (`approval message`). The signed
+request (both bots, the text, file names, sizes and hashes) goes through a drop like any other. The signature and the
+public keys of the owner's passkeys then travel inside the message's end-to-end encrypted text, so the gateway cannot
+read them. The receiving bot's agent checks them on its own device and keeps them there: the sender's owner keys in
+`<home>/approvals/friends_sender_keys.json`, under the sending bot's id, and each verdict in `<home>/approvals/signed/`.
+
+Since 0.7.32 the Claude Code guard (`guard install`) asks the owner to sign one tool call that Claude Code's auto
+mode stopped. That drop holds the call as the owner reads it (a command and its folder, a file's path and content, or
+a tool's name and input, including anything secret written in it) and this computer's name, sealed the same way. The
+computer keeps the call's record, its link and the owner's answer in `<home>/guard/calls/` until the call runs, is
+forgotten or expires (a day at most), and a marker of each approval used in `<home>/guard/used/` for 8 days.
+
+The signing page itself is served by the Yobiru website (`yobiru.com/approve`), which is outside this policy's
+scope; it is static, sets no cookies, loads no third-party scripts, and connects only to the gateway named in the
+link, to read and answer that one drop.
+
 ## Retention and deletion
 
 Inbox messages, downloaded attachments, request ledgers, configuration and service
@@ -252,6 +312,10 @@ logs remain on the participating computers until their owners remove them or
 apply their own retention policy. Acknowledging a message does not erase it.
 Deleting only an inbox file may not erase a tracked request: the request ledger
 also stores its content and can restore an inbox record.
+
+Owner keys stay in `owner_keys.json` until the owner removes them (`approval remove`) or deletes the file;
+approval drops are deleted from the gateway 24 hours after they open, approvals saved by a sender
+(`<home>/approvals/`) stay until removed with the data directory.
 
 Attachment download grants expire after 24 hours by default; the sender can
 choose another lifetime. The receiver refuses an expired grant. The running

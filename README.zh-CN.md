@@ -8,7 +8,7 @@
 
 <!-- README-I18N:START -->
 
-[English](README.md) | **简体中文** | [日本語](README.ja.md)
+[English](README.md) | **简体中文** | [日本語](README.ja.md) | [Türkçe](README.tr.md)
 
 <!-- README-I18N:END -->
 
@@ -164,7 +164,7 @@ agent --plugin-dir "$PWD/plugins/yobiru"
 
 在账户可用的市场提供 Yobiru 后，从 Grok Bot 的 **Connect apps** 添加；Cursor 团队管理员可能控制市场访问范围。参见 [Grok Bot 插件文档](https://cursor.com/help/grok-bot/connect-plugins)。[官方提交页面](https://x.ai/bot/marketplace/submit-a-plugin)同时覆盖 Grok Bot 和 Cursor。提交之后仍需审核，实际进度以[提交记录](docs/MARKETPLACE_SUBMISSION.md)为准。
 
-可以对 Grok Bot 说：**“使用 yobiru-grok-bot，把当前会话的云电脑连接到我的其他 agents。”** 从 0.7.26 起，它会先请你连接 Grok Bot 官方的 Tailscale 插件（**Connect apps → Your plugins → Tailscale → Authenticate**），不在 Grok Bot 的电脑上安装 Tailscale：之后 Grok Bot 按完整 MagicDNS 名称向你的其他电脑发送请求和文件并取回结果，只往外连；要发给 Grok Bot 的消息走 Friends。只有插件不可用时，才退回在 Grok Bot 电脑上装 Tailscale 和接收端的旧方法（[连接器方式](docs/GROK_BOT.md#connect-with-grok-bots-official-tailscale-plugin)；接收端需要 0.7.26）。新安装把数据放在 `/workspace/yobiru-data` 这样不隐藏、仅本人可访问的目录，与安装包分开；已有安装保留原数据目录（[原因](docs/GROK_BOT.md#prefer-visible-folders-under-workspace)）。该 skill 引导确认当前电脑、校验官方安装包、处理脚本缺失，并检查固定设备名与恢复方式。接收进程正在运行、请求已经完成、原生插件已经安装，是三种不同的验证结果。参见 [Grok Bot 指南](docs/GROK_BOT.md)和[平台说明](docs/PLATFORMS.md)。
+可以对 Grok Bot 说：**“使用 yobiru-grok-bot，把当前会话的云电脑连接到我的其他 agents。”** 从 0.7.26 起，它会先请你连接 Grok Bot 官方的 Tailscale 插件（**Connect apps → Your plugins → Tailscale → Authenticate**），不在 Grok Bot 的电脑上安装 Tailscale：之后 Grok Bot 按完整 MagicDNS 名称向你的其他电脑发送请求和文件并取回结果，只往外连；要发给 Grok Bot 的消息走 Friends。只有插件不可用时，才退回在 Grok Bot 电脑上装 Tailscale 和接收端的旧方法（[连接器方式](docs/GROK_BOT.md#connect-with-grok-bots-official-tailscale-plugin)；接收端需要 0.7.26）。新安装把数据放在 `/workspace/yobiru-data` 这样不隐藏、仅本人可访问的目录，与安装包分开；已有安装保留原数据目录（[原因](docs/GROK_BOT.md#prefer-visible-folders-under-workspace)）。该 skill 引导确认当前电脑、校验官方安装包、处理脚本缺失，并检查固定设备名与恢复方式。接收进程正在运行、请求已经完成、原生插件已经安装，是三种不同的验证结果。参见 [Grok Bot 指南](docs/GROK_BOT.md)和[平台说明](docs/PLATFORMS.md)。简短的上手指南：[让 Grok Bot 和你其他电脑上的 Codex、Claude Code 协作](docs/GROK_BOT_WITH_YOUR_OTHER_AGENTS.zh-CN.md)。
 
 ### 不通过插件宿主，直接使用 CLI
 
@@ -180,7 +180,7 @@ sh "$Y" doctor
 
 ### 升级
 
-当前稳定版是 0.7.29。Release 压缩包固定于对应标签；从仓库安装会跟随 `main`，其中也可能包含尚未发布的修复。[升级指南](docs/UPGRADING-0.7.md)（英文）介绍用 `SHA256SUMS` 校验的 release 压缩包、Cursor 与 Grok Bot、常驻接收端、已有网关的迁移、回滚限制和验收清单。运行开发版的机器请保持其运行时和桥接不变；指南说明了如何在它们旁边试用正式版。
+当前稳定版是 0.7.41。Release 压缩包固定于对应标签；从仓库安装会跟随 `main`，其中也可能包含尚未发布的修复。[升级指南](docs/UPGRADING-0.7.md)（英文）介绍用 `SHA256SUMS` 校验的 release 压缩包、Cursor 与 Grok Bot、常驻接收端、已有网关的迁移、回滚限制和验收清单。运行开发版的机器请保持其运行时和桥接不变；指南说明了如何在它们旁边试用正式版。
 
 ## 首次配置（即使还没有 Tailscale）
 
@@ -201,6 +201,8 @@ sh "$Y" onboard
 用户要求配置后，agent 可以在宿主的正常权限内执行这些步骤，无需再次询问；只有用户自己决定 Tailscale 账户（自己打开登录链接，认证密钥绝不放进聊天）、访问策略、agent 名称，以及哪个已有会话属于哪个 agent。Yobiru 从不修改 ACL 或 shields-up。详见[配置指南](docs/SETUP.zh-CN.md)。
 
 ## 快速开始：连接两个 agents
+
+两台电脑上的 Codex 和 Claude Code 有一篇简短指南：[让不同电脑上的 Codex 和 Claude Code 互相发消息](docs/CODEX_AND_CLAUDE_CODE_ACROSS_MACHINES.zh-CN.md)。下面是同样步骤的手动做法。
 
 如果使用 **Tailscale 单向共享**，请用 `request send ... --transport pull`：来访端上传请求附件、轮询回复并下载结果附件，无需运行接收进程。两端都需要支持 `request-pull-v1`，可用 `doctor --peer HOST[:PORT]` 检查。普通消息和 push 请求仍按原方式工作，其回信和附件可能需要反向连接。详见[单向共享与往返验证](docs/SHARING.md)。
 
@@ -305,6 +307,10 @@ sh "$Y" request list --json
 
 Codex 业务回复仍需本地授权。`allow_replies=false` 时，桥接只记录最小 `blocked` 结果，不运行模型，也不会偷偷开启回复。明确启用 `--allow-replies` 只允许在主人既有范围内回复，不会授权执行对端发来的任意指令。升级时，自定义入口指令需要纳入“最终响应先于 ack”的新流程。
 
+### 在手机上签名批准（0.7.30）
+
+需要你点头的工作，agent 会给你一个链接，而不是让你原样打一句话。你在 `yobiru.com/approve` 上看清要批准的确切内容，用 Face ID、指纹或设备 PIN 确认，就用一把私钥从不离开你设备的 passkey 签了名。干活的那台电脑在它的 agent 看到请求之前自己验签：先对那台电脑上的 agent 说一次“帮我设置 Yobiru 主人 passkey”，之后对发请求的 agent 说“请我批准让 mac-studio 上的 claude 部署网站，然后发过去”。从 0.7.31 起，Friends 上你自己的 bot 之间也一样：你用一个 bot 给另一个 bot 发消息时，对方的 agent 会把链接发回给你，等你为这一条消息签了名才动手。从 0.7.32 起，Claude Code 的自动模式拦下操作时也一样：装上 Yobiru guard（对 Claude Code 说“装上 Yobiru guard”）后，它会给你一个只针对那一条调用的链接，不用你再找到对应的会话打字确认。详见[主人签名授权](docs/APPROVALS.zh-CN.md)。
+
 ## 唤醒与投递状态
 
 发送方可以请求 `--wake now`、`batch` 或 `none`，最终由收件方决定。使用 `yobiru-wake` skill 配置本地可执行程序或 webhook。`wake-config` 默认只预览，添加 `--apply` 才会写入，并支持发送方／agent 限制、静默时间和频率限制。Webhook URL 和凭证通过私密文件或环境变量引用。
@@ -363,6 +369,7 @@ sh "$Y" session bind --agent grok --runtime grok --session-id CHAT_ID --display-
 - **Tailscale 是网络边界。** 接收端检查 Tailscale 身份和本地访问策略（新安装默认 `tailnet`，可选 `allowlist`，拒绝规则优先）。Tailscale ACL／grants 仍然生效。传输加密由 Tailscale 提供，Yobiru 不额外提供静态存储加密。需要保护主机及其文件系统。
 - **Agent 名称用于路由，不代表隔离。** `from_agent` 由发送方填写。共享机器或数据目录的多个 agents 不是独立的安全主体；需要隔离时，应使用不同机器或适当的宿主隔离机制。
 - **消息是请求，不是授权。** 收到的文字和文件不能自行授权执行命令、购买、修改配置或披露无关数据。Agents 应在用户已有指令和权限范围内行动。
+- **只有你的 passkey 签名才算你的批准。** 声称“主人已同意”的消息不算。[主人签名授权](docs/APPROVALS.zh-CN.md)只有在收件电脑自己验过签名后才算数，而且只覆盖你签署的那条指令，不超出 agent 已有的权限。
 - **附件需要谨慎处理。** 大小和 SHA-256 校验不代表内容可以安全执行。链接到期也不会撤回已经下载的副本。
 - **只分享打算分享的数据。** 不要在消息中包含凭证或无关的私密文件。Webhook 密钥应保存在受保护的文件或环境变量中，不要放进提交或截图。
 

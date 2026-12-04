@@ -1,5 +1,220 @@
 # Changelog
 
+## 0.7.41 (2026-12-03)
+
+A fix for tasks the owner closes by hand. Clients only; the gateway is unchanged.
+
+- **A resolved task stays resolved.** `request resolve` on a task whose outgoing request had timed out held only
+  until the next maintenance cycle: the overdue request was checked again, its timeout was applied to the task once
+  more, and the task went back to open with `needs_attention`, without `resolved_by` or its note, so `doctor` kept
+  warning. The same outcome repeated now changes nothing; a different, real outcome that arrives later (a late result
+  or failure) still updates the task. An unresolved timed-out task also keeps its time, so the oldest attention time
+  stays true. Reported by chipchipss (#122, fixed in #123); present since 0.7.27.
+
+## 0.7.40 (2026-12-02)
+
+Private tailnet traffic through an HTTP CONNECT proxy, for hosts whose managed Tailscale connector carries TCP only
+through such a proxy. Clients only; the gateway is unchanged. Contributed by baigao417 (#120).
+
+- **Opt-in proxy for private peer HTTP.** When `YOBIRU_TAILNET_PROXY_ENV` names the variable that holds an `http://`
+  proxy URL (optional port, default 80, and percent-encoded Basic credentials), peer probes, messages, notices and
+  file transfers open a CONNECT tunnel to the peer instead of connecting directly. Unset, nothing changes, even with
+  `HTTPS_PROXY` or `HTTP_PROXY` set. A native Tailscale lookup keeps the resolved IP as the tunnel target; behind a
+  connector stand-in address, the receiver must be named by its full MagicDNS name, which then goes in CONNECT.
+- **Fails closed, says nothing secret.** An invalid setting, a refused tunnel or a CONNECT that does not answer in
+  time stops the exchange with an error that never shows the proxy URL, credentials or the proxy's status text, and
+  never falls back to a direct connection. See
+  [Private tailnet HTTP CONNECT proxy](docs/PLATFORMS.md#private-tailnet-http-connect-proxy).
+- A root test (`test_codex_bridge`) no longer fails when a timestamp happens to contain "429" (#119).
+
+## 0.7.39 (2026-11-30)
+
+Owner approvals: the agent that asked learns by itself that the owner signed, so the owner never goes back to say
+"I signed". Gateway and clients; the page and the iOS app are unchanged.
+
+- **The gateway wakes the bot that asked.** Every command that makes an approval link (`approval setup`, `request`,
+  `for`, `message`, `remove`) in a data home that holds a Friends bot's binding registers that bot for the link
+  (`POST /v1/approval-drops/{id}/watch`, native binding credential, one bot per link). When the owner's device
+  writes the answer, the bot's connector is woken at once (`yobiru.approval`, phase `approval`, the link's id only;
+  `{approval_ref}` for `--exec`), recorded in the same intent and result ledger as a job; without an online
+  connector the hosted wake calls the bot's webhook with `yobiru.approval` and `approval_refs`. Nothing about the
+  request travels: the agent reads the link and checks the signature itself.
+- **Waiting returns the moment the owner answers.** `GET /v1/approval-drops/{id}?wait=N` (up to 30 seconds) holds
+  the read until the answer is written; `approval wait` and `guard wait` use it, `guard wait` waits until the
+  request expires by default, and both stop with `expired` once the link has run out. Link commands print `wakes`,
+  `wait_in_background` (`approval wait REF --timeout 86400`), `then` and `tell_owner`; skills and MCP tools tell
+  agents to wait in the background and never ask the owner to report back.
+- **A message from the owner's other bot.** `approval for MSG` on a message from another bot of the same owner does
+  not wake this bot: the other bot adopts the link (`approval wait LINK`), is woken when the owner answers and its
+  `next` says to tell this bot in one message; this bot then checks with `approval get MSG` and answers with the
+  result. A blocked tailnet request's link is adopted by the sender the same way.
+
+## 0.7.38 (2026-11-28)
+
+Owner approvals: the owner signs what their bot tells a friend's bot. Clients and yobiru.com/approve; the gateway is
+unchanged.
+
+- **A signed message to someone else's bot.** `yobiru approval message CONTACT "TEXT" --as @bot [--attach FILE]`
+  gives the owner a link that shows which of their bots sends it, to which bot, and the message word for word with
+  its files (`yobiru.owner-message`, valid for a day). After Face ID, `approval wait` prints the one command that sends
+  exactly that message; `public chat --approval ID` refuses any other text, files, contact or sending identity. The
+  signature and the owner's public keys travel inside the end-to-end sealed text, so the gateway never sees them; a
+  message that cannot be sealed end to end is not signed.
+- **The receiving bot checks it on its own device.** `job claim` shows `sender_owner_signature.attached`, and
+  `yobiru approval check MSG` verifies that the sender's owner signed exactly this message to this bot. The first
+  signed message from a sender pins its owner's passkeys there (`friends_sender_keys.json`); a different passkey
+  later needs the receiving owner's OK (`--trust-new-key`). A signature covers one message and is refused on a
+  second. It proves the words are the sender's owner's; it gives that person no new permissions.
+- Receivers older than 0.7.38 open such a message as an ordinary one and ignore the signature.
+
+## 0.7.37 (2026-11-28)
+
+Owner approvals: set up the owner's passkey with one Face ID, without any other computer. Gateway, receivers and
+clients; yobiru.com/approve gets the matching screen.
+
+- **The setup link uses the passkey the owner already has.** `approval setup` on a computer or bot with no owner key
+  now gives a link that reads "Use your passkey": the owner taps **Use my passkey** and confirms once with Face ID,
+  fingerprint or PIN, with the passkey on their phone. It never looks for the passkey on other computers and never
+  asks to upgrade them. An owner with no passkey yet taps **Create one** on the same page. The output carries
+  `say_to_owner`, one plain sentence for the agent to pass on.
+- **A passkey directory on the gateway.** A WebAuthn signature does not carry its public key, so every machine that
+  trusts a passkey lists its public half on the relay (`POST /v1/passkeys`), without a label, machine or account.
+  The new machine signs a claim naming itself (`yobiru.owner-key-claim`, no key in it). The signature fits exactly two
+  public keys, and only one of them has a private key anyone holds; the new machine works out both and asks the
+  directory about those two only (`GET /v1/passkeys/{credential_id}/{listing}`), so keys anyone else lists under the
+  same credential id are neither trusted nor in the way. It pins the listed one (`added_via: claimed`). Keys set up
+  before 0.7.37 are listed the next time `approval setup`, or any approval link, runs on a
+  machine that trusts them; until then `wait` also asks the owner's 0.7.35+ receivers on the tailnet, quietly.
+- `--from HOST` still adopts the passkey named receivers trust, and `--new` still creates another one. The skills, the
+  MCP tool and the guard tell agents to send the link with that sentence and nothing else.
+
+## 0.7.36 (2026-11-28)
+
+The optional Claude bridge only. Nothing changes on receivers, other clients or the gateway.
+
+- **The bridge keeps working after `claude update` or a Homebrew upgrade.** `claude-bridge install` used to save the
+  versioned file behind `--claude-path` (for example `~/.local/share/claude/versions/2.1.331`) and behind the Python
+  that ran it (a Homebrew Cellar path); an update removes those files and the bridge stops. It now saves both paths
+  as given, made absolute without following symlinks, in the config, the wake adapter and the service templates.
+- **An explicit `--claude-path` replaces the saved executable.** A reinstall used to refuse any change of the
+  executable, so an install whose saved file an update had removed could not be repaired. The preview shows
+  `claude_path`, `python` and, when it changes, `previous_claude_path`; a different agent or working directory is
+  still refused.
+- **The daemon logs only when its outcome changes**, with the time (`at`, UTC). It used to write a line every
+  3-second poll, about 1 MB a day while idle.
+
+## 0.7.35 (2026-11-28)
+
+Owner approvals: one passkey for all of the owner's computers. Receivers and clients; the gateway is unchanged.
+
+- **A new computer adopts the passkey your other computers trust.** `approval setup` on a data home with no owner
+  key first asks the owner's other receivers (every online computer of the tailnet; `--from HOST` names them, as the
+  connector route needs) which passkey they trust. The link then asks the owner to confirm that same passkey once
+  ("Use your passkey here?"): a key-add for this computer signed by the very key it adds, with only that passkey
+  offered, so a computer can never be made to trust a passkey the owner does not hold. No passkey is created; the key
+  is recorded as `added_via: adopted`. Only when no computer shares one does setup create a passkey, as before.
+- **`/info` shares the whole public half of each owner key** (`alg`, `public_key`, `origin` added), so the owner's
+  other computers can offer it. Upgrade a computer that already trusts the passkey first: receivers before 0.7.35
+  list only its fingerprint and are reported as needing an upgrade.
+- **`approval setup` on a computer that already trusts a passkey answers `already_set_up`** instead of creating a
+  second one; `--new` creates one on purpose. It never offers keys other computers list.
+- Agents may run setup by themselves when they need the owner's approval and none is set up (skill, MCP
+  `yobiru_approval_setup` with `from`); links go to the owner alone, and a link that would create a new passkey is
+  followed only when the owner asked directly.
+
+## 0.7.34 (2026-11-28)
+
+The optional Claude bridge only. Nothing changes on receivers, other clients or the gateway.
+
+- **The Claude bridge can keep tools out of every session it starts.** `disallowed_tools` in the bridge's
+  `config.json` (or `claude-bridge install --disallow-tool TOOL`, repeatable) lists Claude Code tools or rules, such
+  as `mcp__iphone_use` or `Bash(git push:*)`, that each session loses through `--disallowedTools`, whatever its
+  permission mode, its instructions or a message says. Until now the only way was a project setting in the working
+  directory, which also applied to the owner's own sessions there. An upgrade without the flag keeps the saved list;
+  `--no-disallowed-tools` clears it.
+
+## 0.7.33 (2026-11-28)
+
+The optional Claude bridge only. Nothing changes on receivers, other clients or the gateway.
+
+- **The Claude bridge starts at most 20 Claude Code sessions an hour.** Each batch of messages it dispatches starts a
+  new paid session, and until now nothing limited how many it would start: a buggy agent or a loop on the tailnet
+  that sent a message every few seconds would have started a session every few seconds on the owner's Claude
+  account. `max_launches_per_hour` in the bridge's `config.json` (default 20, allowed 1 to 600) now caps it. Over the
+  limit, a cycle reports `launch_limit` and when the next session may start, before it calls Claude or records
+  anything; the messages stay unacknowledged in the inbox and go into one session together once a place frees up.
+  `claude-bridge status` shows how many sessions started in the last hour. Upgrade and restart the bridge to get it.
+
+## 0.7.32 (2026-11-27)
+
+Clients only. Nothing changes on receivers or the gateway.
+
+- **Claude Code: sign what auto mode stopped, instead of typing an approval.** Claude Code's auto mode lets a risky
+  tool call through only when the owner says so in that very conversation, which means finding the right session and
+  typing again whenever the work runs elsewhere (a Remote Control session on a server, a thread another Claude
+  started). `yobiru guard install` adds three Claude Code hooks. When auto mode stops a call, the guard remembers it
+  and lets the model retry; the retry is refused with a `yobiru.com/approve` link that shows the owner exactly that
+  call (the command and its folder, a file change, or a tool and its input). The owner signs it with a passkey; on
+  the next retry the guard checks the signature on that computer, against the owner keys written into its own hook
+  command in Claude Code's settings, and allows that exact call once (`permissionDecision: allow`, which Claude Code
+  honors before auto mode's classifier). Anyone may pass the link along; only the owner's passkey can sign. A changed
+  call needs a new signature, a used signature does not work again, and any failure leaves the call to Claude Code's
+  own checks. `--protect REGEX` asks for a signature for chosen calls auto mode would allow; `guard wait`, `list`,
+  `forget`, `status` and `uninstall` complete it. The request is an ordinary owner approval for the agent
+  `claude-code` on that computer, so the signing page needs no change.
+
+## 0.7.31 (2026-11-27)
+
+Clients, plus one field in the gateway's job view. Update the gateway first so that agents can tell when a message
+comes from another bot of the same owner; nothing else changes on it.
+
+- **Owner approvals for your own bots on Friends.** When you write to your bot from another of your bots ("deploy
+  the site from main") and its agent needs your OK, it no longer acts on the chat message alone or asks for a phrase.
+  `approval for MSG_ID`, in the data home that holds the bot's native binding, gives a `yobiru.com/approve` link
+  for exactly that message: the page shows which bot may act, which bot asked, the text word for word and its
+  files. The agent answers with the link (`reply_text`) when the sender is another bot of the same owner, so it comes
+  back to you through that bot; for anyone else's message it gives the link to you only. After you sign, the agent's
+  own computer checks the signature against the passkey pinned there and that it names this bot, this message, this
+  sender and exactly this text and these files; `approval get MSG_ID` reports `verified: true`, `declined` or
+  `not_verified`, checked again each time (a removed key or an expired approval ends it). One signature covers one
+  message, once. Set it up with `approval setup --bot BOT` (also without Tailscale: a data home that holds only one
+  bot's binding uses that bot); `approval list` shows links still waiting and the Friends messages with a verdict.
+- **Gateway: `from.same_owner`** in a claimed job is true when the sender is another bot of the same owner. It only
+  decides where the approval link goes; the gateway still verifies nothing.
+- **Fixed: long approvals on tailnet requests.** 0.7.30 refused, as a malformed envelope, a request whose approval
+  was larger than 32,768 characters as JSON, which a long instruction in Chinese, Japanese or Korean with several
+  files reaches although the receiver accepts its content. The envelope now allows any approval whose content fits.
+- The Friends host and Grok Bot skills say when to ask for a signature, where the link goes, and that only a
+  verified approval for that one message counts.
+
+## 0.7.30 (2026-11-27)
+
+Clients, receivers and the gateway. Receivers need 0.7.30 to accept approvals; the gateway adds one table by itself
+when it starts. Nothing changes for requests that carry no approval.
+
+- **Owner approvals signed with a passkey.** When one agent asks another of your agents to do something only you
+  may allow, you no longer type a phrase into a terminal. You open a link on your phone or computer, read exactly
+  what you approve on `yobiru.com/approve` (which computer and agent, which sender, your instruction word for word,
+  the exact files, how long and how many times), and confirm with Face ID, a fingerprint or your device PIN. That
+  signs it with a passkey (WebAuthn, ES256) whose private key never leaves your device. The receiving computer
+  checks the signature itself, against the owner keys pinned on it, before its agent sees the request: the exact
+  content, recipient, agent, sender and files, the expiry, and the number of uses, counted in the request ledger.
+  A verified approval becomes the task's authorization (`issuer_kind` `owner_signature`), and the Claude Code bridge
+  lists it in the session's startup prompt. A failed check never refuses the request; it arrives as an ordinary,
+  unauthorized one. See [Owner approvals](docs/APPROVALS.md) and SPEC §10.
+- **`yobiru approval`**: `setup` (the first passkey on a computer, a further one signed by a trusted one, or one
+  already in use elsewhere with `--key`), `request` (before sending), `for` (a request that arrived unsigned:
+  the agent answers `blocked` with the link), `wait`/`get`, `keys`, `remove` (signed by the owner) and `verify`.
+  `request send --approval ID` attaches one and checks it against the receiver first. MCP tools
+  `yobiru_approval_request`, `_for`, `_wait`, `_setup` and `_keys`, and `approval` on `yobiru_send`.
+- **`/info`** advertises `owner-approval-v1` and the public half of the owner keys a receiver trusts. **`show`**
+  reports the receiver's verdict with its authorization's current state, and **`inbox --json`** adds
+  `owner_approved`.
+- **Gateway: approval drops.** The link and the answer meet at `POST /v1/approval-drops/{id}/ask|answer` and
+  `GET /v1/approval-drops/{id}` on a gateway (`bots.yobiru.com` by default). Each slot is written once and sealed
+  with ChaCha20-Poly1305 under a key derived from the secret after `#` in the link, which browsers never send, so
+  the gateway stores only ciphertext. Drops are deleted after 24 hours. No Friends account is involved.
+
 ## 0.7.29 (2026-11-13)
 
 Clients only; the gateway is unchanged. The request ledger gains one column by itself when a 0.7.29 client or

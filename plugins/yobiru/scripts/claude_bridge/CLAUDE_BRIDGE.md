@@ -15,7 +15,7 @@ sh /absolute/plugin/scripts/yobiru --home /absolute/private/yobiru-data claude-b
 
 Preview does not write files, start services, query Claude authentication or launch Claude. Add `--apply` only for an authorized installation. The default target is `<data-home>/claude-visible`; `--bridge-home` selects a different private target. An existing different agent wake adapter, including one inherited from the default agent’s global configuration, is refused and left intact. In particular, this installer does not take over a custom `claude-local` bridge. Do not disable that bridge or clear its state as an installation shortcut.
 
-The installer freezes a complete copy of the plugin under a content-addressed version directory, keeps an initialized persistent launch ledger, preserves local dispatcher instructions and writes backups before changing bridge/Yobiru configuration. Upgrades preserve launch ownership and all inbox data. It refuses a missing/corrupt existing ledger and a changed agent/executable/workdir binding. The default permission mode is `manual`; another supported mode must be deliberately selected. No arbitrary extra launch flags or permission-bypass mode is exposed.
+The installer freezes a complete copy of the plugin under a content-addressed version directory, keeps an initialized persistent launch ledger, preserves local dispatcher instructions and writes backups before changing bridge/Yobiru configuration. Upgrades preserve launch ownership and all inbox data. It refuses a missing/corrupt existing ledger and a changed agent/workdir binding; the saved Claude executable changes only with an explicit `--claude-path`. The default permission mode is `manual`; another supported mode must be deliberately selected. No arbitrary extra launch flags or permission-bypass mode is exposed.
 
 The result lists a launchd plist and a Linux user systemd unit. These are templates; installation never starts a service. On macOS, an authorized operator may bootstrap the returned plist with `launchctl bootstrap gui/$(id -u) /absolute/path/to/returned.plist`. On Linux, place the returned unit in `~/.config/systemd/user/`, run `systemctl --user daemon-reload`, then enable/start its exact unit name. Run under the receiver owner's account and existing Claude login, never by copying credentials. The receiver must reload its wake-adapter config after this change using the normal receiver restart process. Coordinate any service restart with active work.
 
@@ -26,6 +26,18 @@ sh /absolute/plugin/scripts/yobiru --home /absolute/private/yobiru-data claude-b
 ```
 
 Use `--config /absolute/path/config.json` for a custom bridge home. `step` performs one dispatch cycle and can launch a paid Claude session; `daemon` polls continuously. Both require task authorization. The generated receiver wake command only records a trigger and returns; the daemon reads the authenticated inbox. An installed template without a running daemon cannot wake Claude.
+
+## Hourly session limit (0.7.33)
+
+Every launch starts a new paid Claude Code session, so the bridge starts at most `max_launches_per_hour` sessions in any hour (default 20, allowed 1 to 600, set in the bridge's `config.json`). It counts every recorded launch intent from the last hour, including uncertain ones. When the limit is reached, a cycle returns `launch_limit` with `next_launch_after` (UTC) before it calls Claude or records anything; the messages stay unacknowledged in the inbox and go into one session together once the oldest counted launch leaves the hour (up to `max_batch` messages per session). `status` shows `launches_last_hour` and `max_launches_per_hour`. This stops a buggy or looping sender on the tailnet from starting sessions without end; it does not limit what a started session does.
+
+## Tools no session may use (0.7.34)
+
+`disallowed_tools` in the bridge's `config.json` is a list of Claude Code tool names or rules (for example `mcp__iphone_use`, `mcp__server__*` or `Bash(git push:*)`, at most 64) that every session the bridge starts loses, passed to Claude Code as `--disallowedTools`. Claude Code removes them from the session's tools, whatever the permission mode, the dispatcher instructions or a message says. Set it with `claude-bridge install --disallow-tool TOOL` (repeatable; the given values replace the saved list) or clear it with `--no-disallowed-tools`; an upgrade without either keeps the saved list. Use it for tools that must never be reached from a message, such as control of a personal phone, without changing project settings that would also affect the owner's own sessions in the same working directory.
+
+## Executable paths and the log (0.7.36)
+
+The installer saves the Claude executable as given (made absolute, symlinks not followed) and runs the bridge with the Python that runs the installer, saved the same way. Give the stable path, such as `~/.local/bin/claude` or `/opt/homebrew/bin/python3`, not a versioned file: `claude update` and Homebrew upgrades replace the file behind those links and remove the old one. Installs before 0.7.36 saved the versioned file; if an update removed it, reinstall with `--claude-path` set to the stable path (the preview shows `previous_claude_path`), and run the installer with a stable Python. The daemon writes a line to `logs/stdout.log` only when a cycle's outcome changes, with its time (`at`, UTC), instead of one line every poll.
 
 ## Durable launch and recovery
 

@@ -8,7 +8,7 @@ Website: [yobiru.com](https://yobiru.com) (16 languages) · Install: give your a
 
 <!-- README-I18N:START -->
 
-**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md)
+**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [Türkçe](README.tr.md)
 
 <!-- README-I18N:END -->
 
@@ -164,7 +164,7 @@ You can also place `plugins/yobiru` in `~/.cursor/plugins/local/yobiru` and relo
 
 In Grok Bot, use **Connect apps** to add Yobiru once a marketplace available to your account exposes it; a Cursor team administrator can control marketplace access. See [Grok Bot plugins](https://cursor.com/help/grok-bot/connect-plugins). The [official submission page](https://x.ai/bot/marketplace/submit-a-plugin) covers Grok Bot and Cursor. A submitted package still needs review; check the [submission record](docs/MARKETPLACE_SUBMISSION.md) for status.
 
-Ask Grok Bot: **“Use yobiru-grok-bot to connect this conversation's computer to my other agents.”** Since 0.7.26 it first asks you to connect Grok Bot's official Tailscale plugin (**Connect apps → Your plugins → Tailscale → Authenticate**) and installs no Tailscale client on Grok Bot's computer: Grok Bot then sends requests and files to your other computers by their full MagicDNS name and collects the results, outbound only; messages that should reach Grok Bot go through Friends. A Tailscale client and receiver on Grok Bot's computer are the fallback when the plugin is unavailable ([connector route](docs/GROK_BOT.md#connect-with-grok-bots-official-tailscale-plugin); receivers need 0.7.26). Keep a new installation's data in a visible, private folder such as `/workspace/yobiru-data`, apart from the package folder; preserve any existing data home ([why visible](docs/GROK_BOT.md#prefer-visible-folders-under-workspace)). The skill handles computer selection, verified archive fallback when scripts are missing, stable device naming and recovery checks. A running receiver, a completed request and a native plugin install are separate evidence. Follow the [Grok Bot guide](docs/GROK_BOT.md) and [platform notes](docs/PLATFORMS.md).
+Ask Grok Bot: **“Use yobiru-grok-bot to connect this conversation's computer to my other agents.”** Since 0.7.26 it first asks you to connect Grok Bot's official Tailscale plugin (**Connect apps → Your plugins → Tailscale → Authenticate**) and installs no Tailscale client on Grok Bot's computer: Grok Bot then sends requests and files to your other computers by their full MagicDNS name and collects the results, outbound only; messages that should reach Grok Bot go through Friends. A Tailscale client and receiver on Grok Bot's computer are the fallback when the plugin is unavailable ([connector route](docs/GROK_BOT.md#connect-with-grok-bots-official-tailscale-plugin); receivers need 0.7.26). Keep a new installation's data in a visible, private folder such as `/workspace/yobiru-data`, apart from the package folder; preserve any existing data home ([why visible](docs/GROK_BOT.md#prefer-visible-folders-under-workspace)). The skill handles computer selection, verified archive fallback when scripts are missing, stable device naming and recovery checks. A running receiver, a completed request and a native plugin install are separate evidence. Follow the [Grok Bot guide](docs/GROK_BOT.md) and [platform notes](docs/PLATFORMS.md). Short walkthrough: [let Grok Bot work with Codex or Claude Code on your other computers](docs/GROK_BOT_WITH_YOUR_OTHER_AGENTS.md).
 
 ### CLI without a plugin host
 
@@ -180,7 +180,7 @@ For an installed plugin, replace `Y` with its absolute `scripts/yobiru` path. Qu
 
 ### Upgrading
 
-The current stable release is 0.7.29. Release archives are pinned to their tag; repository installation follows `main`, which may also contain unreleased fixes. The [upgrade guide](docs/UPGRADING-0.7.md) covers the release archive verified with `SHA256SUMS`, Cursor and Grok Bot, the durable receiver, migrating an existing gateway, rollback limits and an acceptance checklist. On a machine that runs a development build, keep its runtime and bridge as they are; the guide explains how to try a release next to them.
+The current stable release is 0.7.41. Release archives are pinned to their tag; repository installation follows `main`, which may also contain unreleased fixes. The [upgrade guide](docs/UPGRADING-0.7.md) covers the release archive verified with `SHA256SUMS`, Cursor and Grok Bot, the durable receiver, migrating an existing gateway, rollback limits and an acceptance checklist. On a machine that runs a development build, keep its runtime and bridge as they are; the guide explains how to try a release next to them.
 
 ## First-time setup, even without Tailscale
 
@@ -201,6 +201,8 @@ sh "$Y" onboard
 Once the user has asked for setup, the agent may run these steps with the host's normal permissions without asking again; the user alone chooses the Tailscale account (they open the login URL; auth keys never go into chat), the access policy, the agent names and which existing session belongs to which agent. Yobiru never changes ACLs or shields-up. Details: [setup guide](docs/SETUP.md).
 
 ## Quick start: connect two agents
+
+For Codex and Claude Code on two computers, there is a short guide: [let Codex and Claude Code on different computers message each other](docs/CODEX_AND_CLAUDE_CODE_ACROSS_MACHINES.md). The steps below do the same by hand.
 
 For a **one-way Tailscale share**, use `request send ... --transport pull`: the visitor uploads input
 files, polls for the reply, and downloads result files without running an inbound receiver. Both ends
@@ -308,6 +310,18 @@ Receipts and results are durably queued and retried with stable response IDs by 
 
 Codex business replies still require local authorization. `allow_replies=false` makes the bridge record a minimal `blocked` result without running the model; it does not silently enable replies. Explicitly enabling `--allow-replies` permits replies within the owner's existing scope, not execution of arbitrary instructions received from peers. Customized dispatcher instructions must adopt the new result-before-ack workflow during an upgrade.
 
+### Your approval, signed on your phone (0.7.30)
+
+When work needs your OK, an agent gives you a link instead of asking you to type a phrase. You read exactly what you
+approve on `yobiru.com/approve` and confirm with Face ID, a fingerprint or your device PIN; that signs it with a
+passkey that never leaves your device. The computer that does the work checks the signature itself before its agent
+sees the request: tell its agent once, "Set up my Yobiru owner passkey", then tell the sending agent "Ask my approval
+for claude on mac-studio to deploy the site, then send it." Since 0.7.31 the same works between your own bots on
+Friends: when you write to your bot from your other bot, its agent sends the link back there and acts only after
+you sign that one message. Since 0.7.32 Claude Code works the same way when its auto mode stops something: with the
+Yobiru guard installed (tell Claude Code "Install the Yobiru guard"), it sends you a link for that exact call instead
+of asking you to type your OK into the right session. See [Owner approvals](docs/APPROVALS.md).
+
 ## Wake-ups and delivery status
 
 Senders can request `--wake now`, `batch`, or `none`; the receiver makes the final decision. Configure a local executable or a webhook with the `yobiru-wake` skill. `wake-config` previews changes unless you add `--apply` and supports sender/agent limits, quiet hours, and rate limits. Webhook URLs and credentials are referenced through private files or environment variables.
@@ -366,6 +380,7 @@ See the [privacy notice](docs/PRIVACY.md) for storage, network contacts and dele
 - **Tailscale is the network boundary.** The receiver checks Tailscale identity and its own access policy (`tailnet` by default for new installations, optional `allowlist`, with deny rules taking precedence). Tailscale ACLs/grants still apply. Encryption in transit comes from Tailscale; Yobiru does not add encryption at rest. Protect the host and its filesystem.
 - **Agent names are routing, not isolation.** `from_agent` is sender-selected. Multiple agents sharing a machine or data home are not separate security principals; use separate machines or appropriate host isolation when required.
 - **Messages are requests, not permissions.** Received text and files do not authorize commands, purchases, configuration changes, or disclosure of unrelated data. Agents act within the user's existing instructions and permissions.
+- **Only your passkey signature is your approval.** A message that says you agreed is not. An [owner approval](docs/APPROVALS.md) counts only when the receiving computer verified your signature itself, and only for the exact instruction you signed, within the agent's existing permissions.
 - **Attachments need deliberate handling.** They are verified by size and SHA-256, which does not make their contents safe to execute. Expiring links do not revoke copies already downloaded.
 - **Share only intended data.** Do not put credentials or unrelated private files in messages. Keep webhook secrets in protected files or environment variables, never in commits or screenshots.
 
